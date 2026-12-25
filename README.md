@@ -19,6 +19,25 @@ python3 price.py SM11b 002
 
 This finds English and Japanese cards. If a code is used in both languages, both cards are shown.
 
+## Use it as an app
+
+This opens a phone-style app with live prices for every English and Japanese card on TCGdex:
+
+```bash
+python3 app.py
+```
+
+Then go to http://localhost:8000 in a browser on the same computer. Search by name, or by set
+code and number, and add cards to your collection to see what it is worth in total. Your
+collection is kept in that browser only.
+
+eBay sales are only looked up when you press **Check eBay sales** on a card. The result is saved
+for a week, so opening the card again does not use another search. This needs the CompSniper key
+described below.
+
+Many older Japanese cards have no picture on TCGdex. Checking eBay sales fills in a photo if a
+sale has one.
+
 ## Compare with eBay UK sales
 
 The script can also show what ungraded copies recently sold for on eBay UK: the mean,
