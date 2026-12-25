@@ -80,6 +80,17 @@ def by_code(text):
     return sorted(found, reverse=True)  # "ja" before "en"
 
 
+def by_set(text):
+    """List a whole set from just its code, such as "SM10", with the Japanese set first."""
+    found = []
+    for language in ("ja", "en"):
+        for s in get("sets", language):
+            if s["id"].lower() == text.strip().lower():
+                cards = (get(f"sets/{quote(s['id'])}", language) or {}).get("cards") or []
+                found += [(language, c["id"]) for c in cards]
+    return found
+
+
 def by_name(text):
     """Find cards by English or Japanese name, with Japanese cards first."""
     english = [c for c in get(f"cards?name={quote(text)}", "en") or []
@@ -150,7 +161,7 @@ def summaries(keys):
 
 
 def search(text, page):
-    keys = by_code(text) or by_name(text)
+    keys = by_set(text) or by_code(text) or by_name(text)
     return {"total": len(keys), "cards": summaries(keys[page * PAGE:(page + 1) * PAGE])}
 
 

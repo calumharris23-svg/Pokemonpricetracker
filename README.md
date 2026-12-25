@@ -27,8 +27,8 @@ This opens a phone-style app with live prices for every English and Japanese car
 python3 app.py
 ```
 
-Then go to http://localhost:8000 in a browser on the same computer. Search by name, or by set
-code and number, and add cards to your collection to see what it is worth in total. Your
+Then go to http://localhost:8000 in a browser on the same computer. Search by name, by set
+code and number, or by set code alone to list the whole set, and add cards to your collection to see what it is worth in total. Your
 collection is kept in that browser only.
 
 eBay sales are only looked up when you press **Check eBay sales** on a card, or **Load eBay prices**
