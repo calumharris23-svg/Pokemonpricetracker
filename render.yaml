@@ -1,0 +1,16 @@
+# Tells Render (render.com) how to run the app. The two values marked "sync: false"
+# are typed in on Render's website, so they are never saved here.
+services:
+  - type: web
+    name: card-prices
+    runtime: python
+    plan: free
+    region: frankfurt
+    buildCommand: "true"
+    startCommand: python3 app.py
+    healthCheckPath: /icon.png
+    envVars:
+      - key: APP_PASSCODE
+        sync: false
+      - key: COMPSNIPER_API_KEY
+        sync: false

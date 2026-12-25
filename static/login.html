@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-title" content="Kado">
+<title>Kado card prices</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=M+PLUS+1p:wght@400;700;800&display=swap">
+<style>
+* { box-sizing: border-box }
+body { margin: 0; min-height: 100vh; background: #FFD91A; color: #14171F; font: 17px/1.4 "M PLUS 1p", sans-serif }
+form { max-width: 420px; margin: 0 auto; padding: 18vh 20px 20px; display: flex; flex-direction: column; gap: 12px }
+h1 { margin: 0 0 12px; font: 400 48px/1 "Dela Gothic One", sans-serif }
+label { font-weight: 700 }
+input, button { height: 52px; border: 2px solid #14171F; border-radius: 8px; font: inherit }
+input { padding: 0 14px; background: #FFF; color: inherit }
+button { background: #14171F; color: #FFF; font-weight: 800; cursor: pointer }
+input:focus-visible, button:focus-visible { outline: 3px solid #1B3FD6; outline-offset: 2px }
+p { margin: 0; font-weight: 700 }
+</style>
+</head>
+<body>
+<form method="post" action="/login">
+  <h1>Kado</h1>
+  <label for="passcode">Passcode</label>
+  <input id="passcode" name="passcode" type="password" autocomplete="current-password" required autofocus>
+  <button>Open</button>
+  <p id="wrong" role="alert" hidden>That passcode is not right. Try again.</p>
+</form>
+<script>document.getElementById('wrong').hidden = location.search !== '?wrong';</script>
+</body>
+</html>

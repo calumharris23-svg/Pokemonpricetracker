@@ -39,6 +39,17 @@ described below.
 Many older Japanese cards have no picture on TCGdex. Checking eBay sales fills in a photo if a
 sale has one.
 
+### Put it online
+
+`render.yaml` holds the settings for [Render](https://render.com), which can run the app for free.
+On Render, choose **New**, then **Blueprint**, pick this repository, and fill in two values:
+
+- `APP_PASSCODE`: a passcode of your choice, 8 characters or more. The app asks for it once on each device.
+- `COMPSNIPER_API_KEY`: your CompSniper key.
+
+Without `APP_PASSCODE`, the app only accepts visits from the computer it runs on. On the free
+plan the app sleeps after 15 minutes without use, and takes about a minute to wake up.
+
 ## Compare with eBay UK sales
 
 The script can also show what ungraded copies recently sold for on eBay UK: the mean,
