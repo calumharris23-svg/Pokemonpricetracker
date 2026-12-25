@@ -3,8 +3,10 @@
 Usage: python3 app.py
 To reach it from other devices, set APP_PASSCODE first (see README).
 """
+import csv
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -29,12 +31,21 @@ PAGE = 20
 PASSCODE = os.environ.get("APP_PASSCODE", "").strip()
 # What a signed-in browser keeps, instead of the passcode itself.
 TICKET = hmac.new(PASSCODE.encode(), b"card price app", hashlib.sha256).hexdigest()
-PUBLIC = ("/icon.png", "/manifest.json")  # needed for the home screen icon
+PUBLIC = ("/icon.png", "/pattern.svg", "/manifest.json")  # needed for the home screen icon
 one_guess = threading.Lock()
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/icon.png": ("icon.png", "image/png"),
+         "/pattern.svg": ("pattern.svg", "image/svg+xml"),
          "/manifest.json": ("manifest.json", "application/json")}
 LANGUAGE_WORDS = {"ja": r"\b(japanese|japan|jpn|jp)\b", "en": r"\b(english|eng)\b"}
+# The column names a CSV file can use, in lower case.
+COLUMNS = {"card": ("card", "code", "card code"),
+           "set": ("set", "set code", "set id", "set name", "expansion"),
+           "number": ("number", "card number", "no", "no.", "num", "#", "collector number"),
+           "name": ("name", "card name"),
+           "quantity": ("quantity", "qty", "count", "amount", "copies"),
+           "language": ("language", "lang")}
+MOST_ROWS = 300
 ENDING = r"(ex|gx|vmax|vstar|v)$"  # endings that are written the same in Japanese
 
 
@@ -166,7 +177,7 @@ def summary(key):
     return {"key": f"{language}:{card['id']}", "name": english_name(card, language),
             "japanese": card["name"] if language == "ja" else "", "set": card["set"]["name"],
             "code": card["set"]["id"], "number": card["localId"] + (f"/{total:03}" if total else ""),
-            "rarity": card.get("rarity") or "", "language": "Japanese" if language == "ja" else "English",
+            "rarity": card.get("rarity") or "", "type": (card.get("types") or [""])[0], "language": "Japanese" if language == "ja" else "English",
             "trend": amount("trend"), "low": amount("low"), "average": amount("avg30"),
             "symbol": "£" if pounds else "€", "picture": picture(card, language), "sales": sales}
 
@@ -176,15 +187,96 @@ def summaries(keys):
         return [c for c in pool.map(summary, keys) if c]
 
 
-def search(text, page):
+def split_language(text):
+    """Take words like "JPN" out of a search. Returns the rest, and the languages asked for."""
     wanted = [language for language, words in LANGUAGE_WORDS.items() if re.search(words, text, re.IGNORECASE)]
     for words in LANGUAGE_WORDS.values():
         text = re.sub(words, " ", text, flags=re.IGNORECASE)
-    text = " ".join(text.split())
+    return " ".join(text.split()), wanted
+
+
+def search(text, page):
+    text, wanted = split_language(text)
     keys = (by_set(text) or by_code(text) or by_name(text)) if text else []
     if wanted:
         keys = [key for key in keys if key[0] in wanted]
     return {"total": len(keys), "cards": summaries(keys[page * PAGE:(page + 1) * PAGE])}
+
+
+def read_rows(data):
+    """Turn a CSV file into a list of (row number, {column: text})."""
+    try:
+        text = data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("cp1252", errors="replace")  # how Excel on Windows often saves
+    first = text.lstrip().split("\n", 1)[0]
+    divider = max(",;\t", key=first.count)
+    rows = [(n, [cell.strip() for cell in row])
+            for n, row in enumerate(csv.reader(io.StringIO(text), delimiter=divider), start=1) if any(c.strip() for c in row)]
+    if not rows:
+        return []
+    names = [next((c for c, words in COLUMNS.items() if cell.lower() in words), "") for cell in rows[0][1]]
+    if any(names):
+        rows = rows[1:]
+    else:  # no headings, so go by whether the first cell is just a set code
+        set_ids = {s["id"].lower() for language in ("en", "ja") for s in get("sets", language)}
+        names = ["set", "number", "quantity"] if rows[0][1][0].lower() in set_ids else ["card", "quantity"]
+    return [(n, {name: cell for name, cell in zip(names, row) if name}) for n, row in rows]
+
+
+def match_row(row):
+    """Return (card key, whether the language was a guess) for one CSV row."""
+    set_code, set_language = row.get("set", ""), None
+    for language in ("en", "ja"):  # a set's name works as well as its code, and says which language
+        for s in get("sets", language):
+            if s["name"].lower() == set_code.lower():
+                set_code, set_language = s["id"], language
+    code = row.get("card") or (f"{set_code} {row['number']}" if set_code and row.get("number") else "")
+    text, wanted = split_language(f"{code or row.get('name', '')} {row.get('language', '')}")
+    if row.get("language", "").lower() in ("ja", "en"):
+        wanted, text = [row["language"].lower()], text.rsplit(" ", 1)[0]
+    if not text:
+        raise LookupError("no card given")
+    if set_language and not wanted:
+        wanted = [set_language]
+    codes = [k for k in by_code(text) if not wanted or k[0] in wanted]
+    names = [] if codes or row.get("number") else [k for k in by_name(text) if not wanted or k[0] in wanted]
+    found = codes or names
+    if not found:
+        raise LookupError(f"could not find {text}")
+    if len(names) > 1:
+        raise LookupError(f"{text} matches {len(found)} cards, so add the set and number")
+    return found[0], len({k[0] for k in codes}) > 1  # Japanese comes first
+
+
+def import_cards(data):
+    """Match every row of a CSV file to a card, without adding anything yet."""
+    try:
+        rows = read_rows(data)
+    except csv.Error:
+        raise LookupError("That file could not be read as a CSV.")
+    if len(rows) > MOST_ROWS:
+        raise LookupError(f"That file has {len(rows)} rows. The most at once is {MOST_ROWS}.")
+
+    def match(numbered):
+        number, row = numbered
+        amount = re.search(r"\d+", row.get("quantity") or "1")
+        if not amount or not 1 <= int(amount[0]) <= 999:
+            return None, 0, False, f"Row {number}: the quantity should be from 1 to 999"
+        try:
+            key, guessed = match_row(row)
+            return key, int(amount[0]), guessed, None
+        except LookupError as error:
+            return None, 0, False, f"Row {number}: {error}"
+
+    with ThreadPoolExecutor(20) as pool:
+        results = list(pool.map(match, rows))
+    amounts = {}
+    for key, amount, _, _ in results:
+        if key:
+            amounts[f"{key[0]}:{key[1]}"] = amounts.get(f"{key[0]}:{key[1]}", 0) + amount
+    return {"cards": summaries([card_key(k) for k in amounts]), "amounts": amounts,
+            "guessed": sum(guessed for _, _, guessed, _ in results), "problems": [p for *_, p in results if p]}
 
 
 def sales_for(key):
@@ -223,6 +315,9 @@ class App(BaseHTTPRequestHandler):
 
     def do_POST(self):
         size = int(self.headers.get("Content-Length") or 0)
+        if self.path == "/api/import" and self.signed_in() and size <= 1_000_000:
+            data = self.rfile.read(size)
+            return self.answer("/api/import", lambda: import_cards(data))
         if self.path != "/login" or size > 1000:
             self.close_connection = True
             return self.send(404, b"Not found", "text/plain")
@@ -245,27 +340,30 @@ class App(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
+        if url.path not in PUBLIC and not self.signed_in():
+            if url.path == "/":
+                return self.send(200, (HERE / "static" / "login.html").read_bytes(), "text/html; charset=utf-8")
+            return self.send(401, b'{"error": "Please reload and enter your passcode."}', "application/json")
+        if url.path in FILES:
+            name, kind = FILES[url.path]
+            self.send(200, (HERE / "static" / name).read_bytes(), kind)
+        elif url.path == "/api/search":
+            self.answer(url.path, lambda: search(asked.get("q", "")[:80], int(asked.get("page", 0))))
+        elif url.path == "/api/cards":
+            self.answer(url.path, lambda: summaries([card_key(k) for k in asked.get("keys", "").split(",") if k][:200]))
+        elif url.path == "/api/sales":
+            self.answer(url.path, lambda: sales_for(card_key(asked.get("key", ""))))
+        else:
+            self.send(404, b"Not found", "text/plain")
+
+    def answer(self, path, work):
+        """Do the work and send its result, or a message saying what went wrong."""
         try:
-            if url.path not in PUBLIC and not self.signed_in():
-                if url.path == "/":
-                    return self.send(200, (HERE / "static" / "login.html").read_bytes(), "text/html; charset=utf-8")
-                return self.send(401, b'{"error": "Please reload and enter your passcode."}', "application/json")
-            if url.path in FILES:
-                name, kind = FILES[url.path]
-                return self.send(200, (HERE / "static" / name).read_bytes(), kind)
-            if url.path == "/api/search":
-                result = search(asked.get("q", "")[:80], int(asked.get("page", 0)))
-            elif url.path == "/api/cards":
-                result = summaries([card_key(k) for k in asked.get("keys", "").split(",") if k][:200])
-            elif url.path == "/api/sales":
-                result = sales_for(card_key(asked.get("key", "")))
-            else:
-                return self.send(404, b"Not found", "text/plain")
-            self.send(200, json.dumps(result).encode(), "application/json")
+            self.send(200, json.dumps(work()).encode(), "application/json")
         except LookupError as error:
             self.send(502, json.dumps({"error": str(error)}).encode(), "application/json")
         except (OSError, ValueError) as error:
-            print(f"Problem with {url.path}: {error}")
+            print(f"Problem with {path}: {error}")
             message = {"error": "Could not reach the card database. Try again in a minute."}
             self.send(502, json.dumps(message).encode(), "application/json")
 

@@ -35,6 +35,19 @@ When you search, the app asks whether you want Japanese cards, English cards or 
 question, add `JPN` or `Japanese` to a search to see Japanese cards only, or `ENG` or `English` for English
 ones. Browsers that support voice search also show a microphone button.
 
+You can also add many cards at once by uploading a CSV file in your collection, such as one saved
+from Excel or Google Sheets. Use the columns `set`, `number`, `quantity` and `language`:
+
+```
+set,number,quantity,language
+SM7,109,1,Japanese
+hgss1,21,2,English
+```
+
+Or use one `card` column with codes such as `SM7 109`. Without a quantity, the app adds one. Without
+a language, it uses the Japanese card if the code exists in both. You see what was found before
+anything is added.
+
 eBay sales are only looked up when you press **Check eBay sales** on a card, or **Load eBay prices**
 in your collection, which uses one search for each different card. Each result is saved
 for a week, so opening the card again does not use another search. This needs the CompSniper key
