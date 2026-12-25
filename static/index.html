@@ -31,6 +31,9 @@ img { display: block; object-fit: cover; background: #E9ECF1 }
 .search button { height: 50px; padding: 0 16px; border: 0; background: #14171F; color: #FFF; font-weight: 700 }
 .search #mic { display: flex; align-items: center; padding: 0 12px; background: none; color: #14171F }
 .search #mic.on { background: #DF2626; color: #FFF }
+dialog { width: min(340px, calc(100vw - 40px)); padding: 20px; border: 0; border-radius: 12px; color: inherit }
+dialog::backdrop { background: rgb(20 23 31 / 60%) }
+dialog form { display: flex; flex-direction: column; gap: 10px }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid #E3E6EC; background: none; text-align: left }
 .row .words { flex: 1; min-width: 0; display: flex; flex-direction: column }
 .row b { font-weight: 800 }
@@ -87,6 +90,14 @@ nav [aria-current=page] { color: #1B3FD6; box-shadow: inset 0 3px #1B3FD6 }
   </header>
   <main class="body"><button class="action quiet" id="ebay-all" hidden></button><p class="small" id="ebay-all-note" role="status" style="margin: 8px 0"></p><p id="note"></p><div id="owned"></div></main>
 </div>
+<dialog id="ask" aria-labelledby="ask-title">
+  <form method="dialog">
+    <h2 id="ask-title">Which cards?</h2>
+    <button class="action" value="both" autofocus>Both</button>
+    <button class="action quiet" value="JPN">Japanese only</button>
+    <button class="action quiet" value="ENG">English only</button>
+  </form>
+</dialog>
 <nav aria-label="Main"><button data-go="search">Search</button><button data-go="collection">Collection</button></nav>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -264,8 +275,18 @@ $('form').onsubmit = (event) => {
   event.preventDefault();
   query = $('q').value.trim();
   $('q').blur();
-  if (query) runSearch(0);
+  if (!query) return;
+  if (/\b(japanese|japan|jpn|jp|english|eng)\b/i.test(query)) return runSearch(0);  // already said which
+  $('ask').returnValue = '';
+  $('ask').showModal();
 };
+$('ask').onclose = () => {
+  const choice = $('ask').returnValue;
+  if (!choice) return;  // closed without choosing
+  if (choice !== 'both') query += ` ${choice}`;
+  runSearch(0);
+};
+$('ask').onclick = (event) => { if (event.target === $('ask')) $('ask').close(''); };  // tapped outside
 $('more').onclick = () => runSearch(page + 1);
 document.addEventListener('click', (event) => {
   const button = event.target.closest('button');
