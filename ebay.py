@@ -70,12 +70,11 @@ def pick_sales(items, patterns, language, since):
     return sorted(sales, key=lambda s: s["endedAt"], reverse=True)
 
 
-def show_sales(card, language, days):
-    """Print a summary of recent sales, then the latest few."""
+def find_sales(card, language, days):
+    """Return (matching sales, whether there were more), or raise LookupError with the reason."""
     key = os.environ.get("COMPSNIPER_API_KEY")
     if not key:
-        print("  eBay: skipped, no COMPSNIPER_API_KEY set (see README)")
-        return
+        raise LookupError("skipped, no COMPSNIPER_API_KEY set (see README)")
     keyword, patterns = describe(card, language)
     since = (date.today() - timedelta(days=days)).isoformat()
     query = urlencode({"keyword": keyword, "ebaySite": "ebay.co.uk", "count": 240,
@@ -86,20 +85,26 @@ def show_sales(card, language, days):
             data = json.load(response)
     except HTTPError as error:
         reasons = {401: "the API key was not accepted", 429: "search limit reached, try later"}
-        print(f"  eBay: {reasons.get(error.code, error)}")
-        return
+        raise LookupError(reasons.get(error.code, str(error)))
     except (OSError, ValueError) as error:
-        print(f"  eBay: could not get sales ({error})")
-        return
+        raise LookupError(f"could not get sales ({error})")
+    return pick_sales(data.get("items", []), patterns, language, since), data.get("hasNextPage")
 
-    sales = pick_sales(data.get("items", []), patterns, language, since)
+
+def show_sales(card, language, days):
+    """Print a summary of recent sales, then the latest few."""
+    try:
+        sales, more = find_sales(card, language, days)
+    except LookupError as error:
+        print(f"  eBay: {error}")
+        return
     print(f"\n  eBay UK, ungraded, last {days} days: {len(sales)} matching sales")
     if not sales:
         return
     prices = [s["price"] for s in sales]
     print(f"  Mean £{mean(prices):.2f} | Median £{median(prices):.2f}"
           f" | Lowest £{min(prices):.2f} | Highest £{max(prices):.2f} (without postage)")
-    if data.get("hasNextPage"):
+    if more:
         print(f"  Many sales: this only covers the latest, back to {sales[-1]['endedAt'][:10]}.")
     print("  Latest sales:")
     for s in sales[:5]:

@@ -1,0 +1,218 @@
+"""Run the card price app, then open http://localhost:8000 in a browser.
+
+Usage: python3 app.py
+"""
+import json
+import os
+import re
+import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from statistics import median
+from urllib.error import HTTPError
+from urllib.parse import parse_qs, quote, urlsplit
+
+import price
+from ebay import find_sales
+
+HERE = Path(__file__).parent
+SAVED = HERE / "saved_sales"  # eBay results are kept here so searches are not wasted
+SAVE_DAYS = 7
+SALE_DAYS = 90
+PAGE = 20
+FILES = {"/": ("index.html", "text/html; charset=utf-8"),
+         "/icon.png": ("icon.png", "image/png"),
+         "/manifest.json": ("manifest.json", "application/json")}
+ENDING = r"(ex|gx|vmax|vstar|v)$"  # endings that are written the same in Japanese
+
+
+def hourly():
+    """A number that changes every 6 hours, so remembered prices do not get old."""
+    return int(time.time() // 21600)
+
+
+@lru_cache(maxsize=5000)
+def fetch(path, language, _hour):
+    try:
+        return price.get(path, language)
+    except HTTPError as error:
+        if error.code == 404:
+            return None
+        raise
+
+
+def get(path, language):
+    return fetch(path, language, hourly())
+
+
+@lru_cache(maxsize=2)
+def rate(_hour):
+    return price.get_rate()
+
+
+def digital_sets():
+    """Sets from the Pokémon TCG Pocket phone game, which are not real cards."""
+    return {s["id"] for s in get("series/tcgp", "en")["sets"]}
+
+
+def by_code(text):
+    """Find cards from text like "SM7 109", "SM7109" or "SM11b 002/049"."""
+    typed = re.sub(r"/\w+$", "", text.strip().lower())
+    parts = re.split(r"[\s-]+", typed)
+    found = {}
+    for set_id in {s["id"] for language in ("en", "ja") for s in get("sets", language)}:
+        name = set_id.lower()
+        number = parts[-1] if len(parts) == 2 and parts[0] == name else typed[len(name):]
+        if typed.startswith(name) and re.fullmatch(r"[a-z]*\d{1,3}", number):
+            for card, language in price.find_by_code(set_id, number.upper()):
+                found[language, card["id"]] = None
+    return sorted(found, reverse=True)  # "ja" before "en"
+
+
+def by_name(text):
+    """Find cards by English or Japanese name, with Japanese cards first."""
+    english = [c for c in get(f"cards?name={quote(text)}", "en") or []
+               if c["id"].rsplit("-", 1)[0] not in digital_sets()]
+    japanese = {c["id"]: c for c in get(f"cards?name={quote(text)}", "ja") or []}
+    if english:
+        # Japanese cards have Japanese names, so match them by Pokédex number.
+        closest = min(english, key=lambda c: len(c["name"]))
+        numbers = (get(f"cards/{quote(closest['id'])}", "en") or {}).get("dexId") or []
+        ending = re.search(r"\s" + ENDING, text.lower())
+        for number in numbers:
+            for card in get(f"cards?dexId=eq:{int(number)}", "ja") or []:
+                if not ending or card["name"].lower().endswith(ending[1]):
+                    japanese[card["id"]] = card
+    return [("ja", i) for i in japanese] + [("en", c["id"]) for c in english]
+
+
+def english_name(card, language):
+    """Give a Japanese Pokémon card its English name, such as "Rayquaza GX"."""
+    if language == "en" or not card.get("dexId"):
+        return card["name"]
+    same = get(f"cards?dexId=eq:{int(card['dexId'][0])}", "en")
+    if not same:
+        return card["name"]
+    name = min((c["name"] for c in same), key=len)
+    if card["name"].startswith("メガ") and card["dexId"][0] not in (154, 469):  # not Meganium or Yanmega
+        name = f"Mega {name}"
+    ending = re.search(ENDING, card["name"], re.IGNORECASE)
+    return f"{name} {ending[0]}" if ending else name
+
+
+def saved_sales(language, card_id):
+    """Return saved eBay results for a card if they are recent enough."""
+    file = SAVED / f"{language}-{re.sub(r'[^A-Za-z0-9.+-]', '_', card_id)}.json"
+    if file.exists() and time.time() - file.stat().st_mtime < SAVE_DAYS * 86400:
+        return file, json.loads(file.read_text())
+    return file, None
+
+
+def summary(key):
+    """Return what the app shows for one card, with prices in pounds."""
+    language, card_id = key
+    card = get(f"cards/{quote(card_id)}", language)
+    if not card:
+        return None
+    prices = (card.get("pricing") or {}).get("cardmarket") or {}
+    pounds = rate(hourly())
+
+    def amount(field):
+        value = prices.get(field) or prices.get(field + "-holo")
+        return round(value * (pounds or 1), 2) if value else None
+
+    sales = saved_sales(language, card_id)[1]
+    picture = f"{card['image']}/high.webp" if card.get("image") else (sales or {}).get("picture")
+    total = (card["set"].get("cardCount") or {}).get("official")
+    return {"key": f"{language}:{card['id']}", "name": english_name(card, language),
+            "japanese": card["name"] if language == "ja" else "", "set": card["set"]["name"],
+            "code": card["set"]["id"], "number": card["localId"] + (f"/{total:03}" if total else ""),
+            "rarity": card.get("rarity") or "", "language": "Japanese" if language == "ja" else "English",
+            "trend": amount("trend"), "low": amount("low"), "average": amount("avg30"),
+            "symbol": "£" if pounds else "€", "picture": picture,
+            "ebayPicture": bool(picture and not card.get("image")), "sales": sales}
+
+
+def summaries(keys):
+    with ThreadPoolExecutor(8) as pool:
+        return [c for c in pool.map(summary, keys) if c]
+
+
+def search(text, page):
+    keys = by_code(text) or by_name(text)
+    return {"total": len(keys), "cards": summaries(keys[page * PAGE:(page + 1) * PAGE])}
+
+
+def sales_for(key):
+    """Return eBay sales for a card, searching only if nothing recent is saved."""
+    language, card_id = key
+    file, result = saved_sales(language, card_id)
+    if result:
+        return result
+    card = get(f"cards/{quote(card_id)}", language)
+    if not card:
+        raise LookupError("card not found")
+    sales, _ = find_sales(card, language, SALE_DAYS)
+    result = {"checked": time.strftime("%Y-%m-%d"), "days": SALE_DAYS, "count": len(sales),
+              "median": median(s["price"] for s in sales) if sales else None,
+              "picture": next((s["fullResThumbnailUrl"] for s in sales if s.get("fullResThumbnailUrl")), None),
+              "latest": [{"date": s["endedAt"][:10], "price": s["price"], "unsure": s["unsure"],
+                          "postage": float(s.get("shippingPrice") or 0), "url": s["url"].split("?")[0]}
+                         for s in sales[:5]]}
+    SAVED.mkdir(exist_ok=True)
+    file.write_text(json.dumps(result))
+    return result
+
+
+def card_key(text):
+    """Turn "ja:SM7-109" into ("ja", "SM7-109")."""
+    language, _, card_id = text.partition(":")
+    if language not in ("en", "ja") or not card_id:
+        raise LookupError("card not found")
+    return language, card_id
+
+
+class App(BaseHTTPRequestHandler):
+    def do_GET(self):
+        url = urlsplit(self.path)
+        asked = {name: values[0] for name, values in parse_qs(url.query).items()}
+        try:
+            if url.path in FILES:
+                name, kind = FILES[url.path]
+                return self.send(200, (HERE / "static" / name).read_bytes(), kind)
+            if url.path == "/api/search":
+                result = search(asked.get("q", "")[:80], int(asked.get("page", 0)))
+            elif url.path == "/api/cards":
+                result = summaries([card_key(k) for k in asked.get("keys", "").split(",") if k][:200])
+            elif url.path == "/api/sales":
+                result = sales_for(card_key(asked.get("key", "")))
+            else:
+                return self.send(404, b"Not found", "text/plain")
+            self.send(200, json.dumps(result).encode(), "application/json")
+        except LookupError as error:
+            self.send(502, json.dumps({"error": str(error)}).encode(), "application/json")
+        except (OSError, ValueError) as error:
+            print(f"Problem with {url.path}: {error}")
+            message = {"error": "Could not reach the card database. Try again in a minute."}
+            self.send(502, json.dumps(message).encode(), "application/json")
+
+    def send(self, status, body, kind):
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass  # keep the terminal quiet
+
+
+if __name__ == "__main__":
+    port = int(os.environ.get("PORT", 8000))
+    print(f"Open http://localhost:{port} in your browser. Press Ctrl+C to stop.")
+    try:
+        ThreadingHTTPServer(("127.0.0.1", port), App).serve_forever()
+    except KeyboardInterrupt:
+        print("\nStopped.")
