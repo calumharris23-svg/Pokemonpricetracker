@@ -12,7 +12,7 @@ from urllib.request import Request, urlopen
 API = "https://api.compsniper.com/v1/scrape"
 GRADED_CONDITIONS = {1500, 2750}  # how graded cards showed up in eBay UK results
 GRADED = r"\b(psa|bgs|cgc|sgc|ace|tag|graded)\b"
-NOT_ONE_CARD = r"\b(lots?|bundle|joblot|packs|playset|proxy|replica|custom|choose|pick|\d+x|x\d+)\b"
+NOT_ONE_CARD = r"\b(lots?|bundle|joblot|packs|playset|proxy|replica|custom|choose|pick|\d+x|x\d+|world championships?)\b"
 
 
 def plain(text):
@@ -41,7 +41,10 @@ def describe(card, language):
 
 def pick_sales(items, patterns, language, since):
     """Keep sales of this exact, ungraded card."""
-    other_language = r"\b(korean|chinese|thai|indonesian" + ("" if language == "ja" else "|japanese|jpn?") + r")\b"
+    others = "korean|chinese|thai|indonesian|german|deutsch|french|francais|italian|italiano|spanish|espanol"
+    if language != "ja":
+        others += "|japanese|jpn?"
+    other_language = rf"\b({others})\b"
     sales = []
     for item in items:
         title = plain(item["title"])
@@ -53,7 +56,9 @@ def pick_sales(items, patterns, language, since):
         ):
             continue
         item["price"] = float(item["soldPrice"])
-        offer = float(item.get("acceptedOfferPrice") or 0)
+        # Offers to overseas sellers can be in dollars, so only use ones in pounds.
+        in_pounds = item.get("acceptedOfferPriceCurrency") == "GBP"
+        offer = float(item.get("acceptedOfferPrice") or 0) if in_pounds else 0
         # eBay shows the asking price when an offer was accepted. Use the real one if known.
         item["unsure"] = bool(item.get("bestOfferAccepted")) and not offer
         if 0 < offer < item["price"]:
