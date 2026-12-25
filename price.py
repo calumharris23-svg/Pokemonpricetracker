@@ -10,11 +10,12 @@ import re
 import sys
 from urllib.error import HTTPError
 from urllib.parse import quote
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from ebay import show_sales
 
 API = "https://api.tcgdex.net/v2"
+RATE_API = "https://api.frankfurter.dev/v1/latest?base=EUR&symbols=GBP"
 
 
 def get(path, language="en"):
@@ -54,20 +55,33 @@ def choose(cards):
     return cards[int(answer) - 1]
 
 
-def show_prices(card):
-    """Print the Cardmarket prices of one card."""
+def get_rate():
+    """Return how many pounds one euro is worth, or None if that is unavailable."""
+    try:
+        request = Request(RATE_API, headers={"User-Agent": "card-price-script"})
+        with urlopen(request, timeout=20) as response:
+            return float(json.load(response)["rates"]["GBP"])
+    except (OSError, ValueError, KeyError) as error:
+        print(f"Could not get the exchange rate ({error}), so Cardmarket prices are in euros.")
+        return None
+
+
+def show_prices(card, rate):
+    """Print the Cardmarket prices of one card, in pounds if there is a rate."""
     print(f"\n{card['name']} - {card['set']['name']} #{card['localId']}")
     prices = (card.get("pricing") or {}).get("cardmarket")
     if not prices:
         print("No Cardmarket price for this card.")
         return
+    symbol = "£" if rate else "€"
     # Holo prices use the same field names with "-holo" on the end.
     for title, suffix in (("Normal", ""), ("Holo", "-holo")):
         for label, field in (("trend", "trend"), ("lowest", "low"), ("30-day average", "avg30")):
             price = prices.get(field + suffix)
             if price:  # skips missing prices, which arrive as null or 0
-                print(f"  {title} {label}: {price:.2f} {prices['unit']}")
-    print(f"  Updated: {prices['updated'][:10]}")
+                print(f"  {title} {label}: {symbol}{price * (rate or 1):.2f}")
+    converted = f" (converted at €1 = £{rate:.4f})" if rate else ""
+    print(f"  Updated: {prices['updated'][:10]}{converted}")
 
 
 def main():
@@ -82,8 +96,9 @@ def main():
     code = re.fullmatch(r"(\S+)\s+([a-z]*\d+)(/\w+)?", name, re.IGNORECASE)
     if code:
         found = find_by_code(code[1], code[2])
+        rate = get_rate() if found else None
         for card, language in found:
-            show_prices(card)
+            show_prices(card, rate)
             show_sales(card, language, options.days)
         if found:
             return
@@ -92,7 +107,7 @@ def main():
         sys.exit(f"No cards found for '{name}'.")
     card = choose(cards)
     card = get(f"cards/{quote(card['id'])}")
-    show_prices(card)
+    show_prices(card, get_rate())
     show_sales(card, "en", options.days)
 
 

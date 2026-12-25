@@ -9,7 +9,7 @@ Needs Python 3 and nothing else:
 python3 price.py furret
 ```
 
-Pick a card from the list to see its Cardmarket prices in euros.
+Pick a card from the list to see its Cardmarket prices in pounds.
 
 You can also go straight to a card with its set code and number:
 
@@ -48,3 +48,6 @@ Sales are matched by their titles, so check the listed sales look right.
 ## Where Cardmarket prices come from
 
 Prices come from [TCGdex](https://tcgdex.dev), which updates them daily.
+They are listed in euros, so the script converts them to pounds using the latest European
+Central Bank rate from [Frankfurter](https://frankfurter.dev). If the rate can't be fetched,
+the prices are shown in euros instead.
