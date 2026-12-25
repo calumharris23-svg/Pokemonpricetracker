@@ -19,4 +19,32 @@ python3 price.py SM11b 002
 
 This finds English and Japanese cards. If a code is used in both languages, both cards are shown.
 
+## Compare with eBay UK sales
+
+The script can also show what ungraded copies recently sold for on eBay UK: the mean,
+median, lowest and highest price, and the latest sales. It looks back 30 days, or 60 or 90:
+
+```bash
+python3 price.py SM11b 002 --days 90
+```
+
+This needs a free API key from [CompSniper](https://compsniper.com) (100 searches a month).
+Set it in the terminal before running the script. On Mac or Linux:
+
+```bash
+export COMPSNIPER_API_KEY="your key"
+```
+
+On Windows PowerShell:
+
+```powershell
+$env:COMPSNIPER_API_KEY="your key"
+```
+
+Never save the key in these files or on GitHub. Without a key, the eBay part is skipped.
+
+Sales are matched by their titles, so check the listed sales look right.
+
+## Where Cardmarket prices come from
+
 Prices come from [TCGdex](https://tcgdex.dev), which updates them daily.

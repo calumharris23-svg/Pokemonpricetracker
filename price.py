@@ -1,14 +1,18 @@
-"""Show the current Cardmarket price of a Pokémon card.
+"""Show Cardmarket prices and recent eBay UK sales of a Pokémon card.
 
 Usage: python3 price.py furret        (search by name)
        python3 price.py SM11b 002     (set code and card number)
+       python3 price.py SM11b 002 --days 90   (eBay sales over 30, 60 or 90 days)
 """
+import argparse
 import json
 import re
 import sys
 from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
+
+from ebay import show_sales
 
 API = "https://api.tcgdex.net/v2"
 
@@ -20,14 +24,14 @@ def get(path, language="en"):
 
 
 def find_by_code(set_code, number):
-    """Return the cards with this set code and number, English and Japanese."""
+    """Return (card, language) pairs with this set code and number."""
     # Some sets write card 2 as "2" and others as "002", so try each way.
     numbers = dict.fromkeys([number, number.lstrip("0"), number.zfill(3)])
     found = []
     for language in ("en", "ja"):
         for n in numbers:
             try:
-                found.append(get(f"cards/{quote(set_code)}-{quote(n)}", language))
+                found.append((get(f"cards/{quote(set_code)}-{quote(n)}", language), language))
                 break
             except HTTPError as error:
                 if error.code != 404:  # 404 just means there is no such card
@@ -67,22 +71,29 @@ def show_prices(card):
 
 
 def main():
-    name = " ".join(sys.argv[1:]).strip() or input("Card name: ").strip()
+    parser = argparse.ArgumentParser(description="Look up Pokémon card prices.")
+    parser.add_argument("card", nargs="*", help="card name, or set code and number")
+    parser.add_argument("--days", type=int, choices=(30, 60, 90), default=30, help="how far back to look on eBay")
+    options = parser.parse_args()
+    name = " ".join(options.card).strip() or input("Card name: ").strip()
     if not name:
         sys.exit("Please type a card name.")
     # Something like "SM11b 002" or "SM11b 002/049" may be a set code and number.
     code = re.fullmatch(r"(\S+)\s+([a-z]*\d+)(/\w+)?", name, re.IGNORECASE)
     if code:
         found = find_by_code(code[1], code[2])
-        for card in found:
+        for card, language in found:
             show_prices(card)
+            show_sales(card, language, options.days)
         if found:
             return
     cards = get(f"cards?name={quote(name)}")
     if not cards:
         sys.exit(f"No cards found for '{name}'.")
     card = choose(cards)
-    show_prices(get(f"cards/{quote(card['id'])}"))
+    card = get(f"cards/{quote(card['id'])}")
+    show_prices(card)
+    show_sales(card, "en", options.days)
 
 
 if __name__ == "__main__":
