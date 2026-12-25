@@ -1,10 +1,14 @@
 """Run the card price app, then open http://localhost:8000 in a browser.
 
 Usage: python3 app.py
+To reach it from other devices, set APP_PASSCODE first (see README).
 """
+import hashlib
+import hmac
 import json
 import os
 import re
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from functools import lru_cache
@@ -22,6 +26,11 @@ SAVED = HERE / "saved_sales"  # eBay results are kept here so searches are not w
 SAVE_DAYS = 7
 SALE_DAYS = 90
 PAGE = 20
+PASSCODE = os.environ.get("APP_PASSCODE", "").strip()
+# What a signed-in browser keeps, instead of the passcode itself.
+TICKET = hmac.new(PASSCODE.encode(), b"card price app", hashlib.sha256).hexdigest()
+PUBLIC = ("/icon.png", "/manifest.json")  # needed for the home screen icon
+one_guess = threading.Lock()
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/icon.png": ("icon.png", "image/png"),
          "/manifest.json": ("manifest.json", "application/json")}
@@ -175,10 +184,39 @@ def card_key(text):
 
 
 class App(BaseHTTPRequestHandler):
+    def signed_in(self):
+        cookies = [c.strip() for c in self.headers.get("Cookie", "").split(";")]
+        return not PASSCODE or any(hmac.compare_digest(c.encode(), f"ticket={TICKET}".encode()) for c in cookies)
+
+    def do_POST(self):
+        size = int(self.headers.get("Content-Length") or 0)
+        if self.path != "/login" or size > 1000:
+            self.close_connection = True
+            return self.send(404, b"Not found", "text/plain")
+        guess = parse_qs(self.rfile.read(size).decode(errors="replace")).get("passcode", [""])[0].strip()
+        with one_guess:  # one try at a time, and a wait after a wrong one, to slow down guessing
+            if not hmac.compare_digest(guess.encode(), PASSCODE.encode()):
+                time.sleep(1)
+                return self.redirect("/?wrong")
+        secure = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        self.redirect("/", f"ticket={TICKET}; Max-Age=31536000; Path=/; HttpOnly; SameSite=Lax{secure}")
+
+    def redirect(self, place, cookie=None):
+        self.send_response(303)
+        self.send_header("Location", place)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         url = urlsplit(self.path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         try:
+            if url.path not in PUBLIC and not self.signed_in():
+                if url.path == "/":
+                    return self.send(200, (HERE / "static" / "login.html").read_bytes(), "text/html; charset=utf-8")
+                return self.send(401, b'{"error": "Please reload and enter your passcode."}', "application/json")
             if url.path in FILES:
                 name, kind = FILES[url.path]
                 return self.send(200, (HERE / "static" / name).read_bytes(), kind)
@@ -202,6 +240,7 @@ class App(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
         self.end_headers()
         self.wfile.write(body)
 
@@ -211,8 +250,9 @@ class App(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", 8000))
-    print(f"Open http://localhost:{port} in your browser. Press Ctrl+C to stop.")
+    host = "0.0.0.0" if PASSCODE else "127.0.0.1"  # without a passcode, only this computer can connect
+    print(f"Open http://localhost:{port} in your browser. Press Ctrl+C to stop.", flush=True)
     try:
-        ThreadingHTTPServer(("127.0.0.1", port), App).serve_forever()
+        ThreadingHTTPServer((host, port), App).serve_forever()
     except KeyboardInterrupt:
         print("\nStopped.")
