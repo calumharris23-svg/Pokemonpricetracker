@@ -34,6 +34,7 @@ one_guess = threading.Lock()
 FILES = {"/": ("index.html", "text/html; charset=utf-8"),
          "/icon.png": ("icon.png", "image/png"),
          "/manifest.json": ("manifest.json", "application/json")}
+LANGUAGE_WORDS = {"ja": r"\b(japanese|japan|jpn|jp)\b", "en": r"\b(english|eng)\b"}
 ENDING = r"(ex|gx|vmax|vstar|v)$"  # endings that are written the same in Japanese
 
 
@@ -70,11 +71,15 @@ def by_code(text):
     """Find cards from text like "SM7 109", "SM7109" or "SM11b 002/049"."""
     typed = re.sub(r"/\w+$", "", text.strip().lower())
     parts = re.split(r"[\s-]+", typed)
+    joined = "".join(parts)  # voice search can add spaces, such as "SM 7 109"
+    set_ids = {s["id"] for language in ("en", "ja") for s in get("sets", language)}
+    if len(parts) == 2:  # "SM10 5" is card 5 of SM10, never card 05 of SM1
+        set_ids = {s for s in set_ids if s.lower() == parts[0]} or set_ids
     found = {}
-    for set_id in {s["id"] for language in ("en", "ja") for s in get("sets", language)}:
+    for set_id in set_ids:
         name = set_id.lower()
-        number = parts[-1] if len(parts) == 2 and parts[0] == name else typed[len(name):]
-        if typed.startswith(name) and re.fullmatch(r"[a-z]*\d{1,3}", number):
+        number = joined[len(name):]
+        if joined.startswith(name) and re.fullmatch(r"[a-z]*\d{1,3}", number):
             for card, language in price.find_by_code(set_id, number.upper()):
                 found[language, card["id"]] = None
     return sorted(found, reverse=True)  # "ja" before "en"
@@ -85,7 +90,7 @@ def by_set(text):
     found = []
     for language in ("ja", "en"):
         for s in get("sets", language):
-            if s["id"].lower() == text.strip().lower():
+            if s["id"].lower() == re.sub(r"\s", "", text).lower():
                 cards = (get(f"sets/{quote(s['id'])}", language) or {}).get("cards") or []
                 found += [(language, c["id"]) for c in cards]
     return found
@@ -172,7 +177,13 @@ def summaries(keys):
 
 
 def search(text, page):
-    keys = by_set(text) or by_code(text) or by_name(text)
+    wanted = [language for language, words in LANGUAGE_WORDS.items() if re.search(words, text, re.IGNORECASE)]
+    for words in LANGUAGE_WORDS.values():
+        text = re.sub(words, " ", text, flags=re.IGNORECASE)
+    text = " ".join(text.split())
+    keys = (by_set(text) or by_code(text) or by_name(text)) if text else []
+    if wanted:
+        keys = [key for key in keys if key[0] in wanted]
     return {"total": len(keys), "cards": summaries(keys[page * PAGE:(page + 1) * PAGE])}
 
 
