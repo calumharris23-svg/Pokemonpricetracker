@@ -31,6 +31,9 @@ Then go to http://localhost:8000 in a browser on the same computer. Search by na
 code and number, or by set code alone to list the whole set, and add cards to your collection to see what it is worth in total. Your
 collection is kept in that browser only.
 
+Add `JPN` or `Japanese` to a search to see Japanese cards only, or `ENG` or `English` for English
+ones. Browsers that support voice search also show a microphone button.
+
 eBay sales are only looked up when you press **Check eBay sales** on a card, or **Load eBay prices**
 in your collection, which uses one search for each different card. Each result is saved
 for a week, so opening the card again does not use another search. This needs the CompSniper key

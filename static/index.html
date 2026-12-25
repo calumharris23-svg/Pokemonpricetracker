@@ -29,6 +29,8 @@ img { display: block; object-fit: cover; background: #E9ECF1 }
 .search { display: flex; align-items: center; margin-top: 8px; background: #FFF; border: 2px solid #14171F; border-radius: 8px }
 .search input { flex: 1; min-width: 0; height: 50px; border: 0; background: none; padding: 0 14px; font-size: 17px }
 .search button { height: 50px; padding: 0 16px; border: 0; background: #14171F; color: #FFF; font-weight: 700 }
+.search #mic { display: flex; align-items: center; padding: 0 12px; background: none; color: #14171F }
+.search #mic.on { background: #DF2626; color: #FFF }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 10px 0; border: 0; border-bottom: 1px solid #E3E6EC; background: none; text-align: left }
 .row .words { flex: 1; min-width: 0; display: flex; flex-direction: column }
 .row b { font-weight: 800 }
@@ -66,7 +68,8 @@ nav [aria-current=page] { color: #1B3FD6; box-shadow: inset 0 3px #1B3FD6 }
     <h1 class="big" style="font-size: 40px">Kado</h1>
     <form id="form" style="margin-top: 16px">
       <label for="q" style="font-size: 14px; font-weight: 700">Card name, or set code and number</label>
-      <div class="search"><input id="q" type="search" placeholder="SM7 109 or Charizard" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Search</button></div>
+      <div class="search"><input id="q" type="search" placeholder="SM7 109 or Mew" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="mic" aria-label="Search by voice" hidden><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"></rect><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"></path></svg></button><button>Search</button></div>
+      <p style="font-size: 13px; margin-top: 8px">Add JPN or ENG to see one language only.</p>
     </form>
   </header>
   <main class="body">
@@ -237,6 +240,26 @@ function change(key, by) {
   $('card').hidden ? drawCollection() : drawCard();
 }
 
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (Speech) {
+  const ear = new Speech();
+  let listening = false;
+  ear.lang = 'en-GB';
+  $('mic').hidden = false;
+  $('mic').onclick = () => {
+    if (listening) return ear.stop();
+    try { ear.start(); } catch { $('status').textContent = voiceProblem; }
+  };
+  const voiceProblem = 'Voice search did not work here. Tap the search box and use the microphone on your keyboard instead.';
+  const show = (on) => { listening = on; $('mic').classList.toggle('on', on); };
+  ear.onstart = () => { show(true); $('status').textContent = 'Listening…'; };
+  ear.onend = () => { show(false); if ($('status').textContent === 'Listening…') $('status').textContent = 'Nothing heard. Try again.'; };
+  ear.onerror = (event) => { show(false); $('status').textContent = event.error === 'no-speech' ? 'Nothing heard. Try again.' : voiceProblem; };
+  ear.onresult = (event) => {
+    $('q').value = event.results[0][0].transcript.replace(/[.?!]$/, '');
+    $('form').requestSubmit();
+  };
+}
 $('form').onsubmit = (event) => {
   event.preventDefault();
   query = $('q').value.trim();
