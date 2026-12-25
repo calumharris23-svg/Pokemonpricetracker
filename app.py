@@ -122,6 +122,19 @@ def english_name(card, language):
     return f"{name} {ending[0]}" if ending else name
 
 
+def picture(card, language):
+    """Return the address of a card's TCGdex picture, or None."""
+    if card.get("image"):
+        return f"{card['image']}/high.webp"
+    # TCGdex has thousands of Japanese pictures that its card list leaves out, so work out where
+    # one would be. If it is not there, the app shows an eBay photo or the card's code instead.
+    set_id = card["set"]["id"]
+    series = re.match(r"SM|SV|S|M", set_id)
+    if language != "ja" or not series:
+        return None
+    return f"https://assets.tcgdex.net/ja/{series[0]}/{quote(set_id)}/{quote(card['localId'])}/high.webp"
+
+
 def saved_sales(language, card_id):
     """Return saved eBay results for a card if they are recent enough."""
     file = SAVED / f"{language}-{re.sub(r'[^A-Za-z0-9.+-]', '_', card_id)}.json"
@@ -144,19 +157,17 @@ def summary(key):
         return round(value * (pounds or 1), 2) if value else None
 
     sales = saved_sales(language, card_id)[1]
-    picture = f"{card['image']}/high.webp" if card.get("image") else (sales or {}).get("picture")
     total = (card["set"].get("cardCount") or {}).get("official")
     return {"key": f"{language}:{card['id']}", "name": english_name(card, language),
             "japanese": card["name"] if language == "ja" else "", "set": card["set"]["name"],
             "code": card["set"]["id"], "number": card["localId"] + (f"/{total:03}" if total else ""),
             "rarity": card.get("rarity") or "", "language": "Japanese" if language == "ja" else "English",
             "trend": amount("trend"), "low": amount("low"), "average": amount("avg30"),
-            "symbol": "£" if pounds else "€", "picture": picture,
-            "ebayPicture": bool(picture and not card.get("image")), "sales": sales}
+            "symbol": "£" if pounds else "€", "picture": picture(card, language), "sales": sales}
 
 
 def summaries(keys):
-    with ThreadPoolExecutor(8) as pool:
+    with ThreadPoolExecutor(20) as pool:
         return [c for c in pool.map(summary, keys) if c]
 
 

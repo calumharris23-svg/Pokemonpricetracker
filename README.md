@@ -36,7 +36,7 @@ in your collection, which uses one search for each different card. Each result i
 for a week, so opening the card again does not use another search. This needs the CompSniper key
 described below.
 
-Many older Japanese cards have no picture on TCGdex. Checking eBay sales fills in a photo if a
+Some Japanese cards, mostly older sets and secret rares, have no picture on TCGdex. Checking eBay sales fills in a photo if a
 sale has one.
 
 ### Put it online

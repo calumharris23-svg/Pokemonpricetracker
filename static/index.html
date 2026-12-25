@@ -104,7 +104,6 @@ async function ask(path) {
 const recent = (s) => s && Date.now() - new Date(s.checked) < 7 * 86400000;
 function useSales(c, sales) {
   c.sales = sales;
-  if (!c.picture && sales.picture) Object.assign(c, { picture: sales.picture, ebayPicture: true });
 }
 function remember(list) {
   for (const c of list) {
@@ -120,8 +119,11 @@ async function getSales(key) {  // uses one search, unless the app has a recent 
 }
 const price = (c) => basis === 'ebay' ? c.sales?.median : c[basis];
 const symbol = (c) => basis === 'ebay' ? '£' : c?.symbol;
-const picture = (c) => c.picture
-  ? `<img class="thumb" src="${esc(c.picture)}" alt="${esc(c.name)} card" loading="lazy">`
+const broken = new Set();  // pictures that turned out not to exist
+const pictureOf = (c) => [c.picture, c.sales?.picture].find((p) => p && !broken.has(p));
+const fromEbay = (c) => pictureOf(c) && pictureOf(c) !== c.picture;
+const picture = (c) => pictureOf(c)
+  ? `<img class="thumb" src="${esc(pictureOf(c))}" data-key="${esc(c.key)}" alt="${esc(c.name)} card" loading="lazy">`
   : `<span class="thumb blank"><span>${esc(c.code)}</span><span>${esc(c.number.split('/')[0])}</span></span>`;
 const steps = (c) => `<span class="steps"><button data-less="${esc(c.key)}" aria-label="Remove one ${esc(c.name)}">−</button><span>${owned[c.key]}</span><button data-more="${esc(c.key)}" aria-label="Add one ${esc(c.name)}">+</button></span>`;
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -155,7 +157,7 @@ async function runSearch(next) {
 function drawCard() {
   const c = cards[open], s = c.sales, cell = (label, n) => `<div><span class="small">${label}</span><b>${n ? money(n, c.symbol) : 'None'}</b></div>`;
   $('card').innerHTML = `<div class="stage"><button class="back" data-back>← Back</button>${picture(c)}
-    ${c.ebayPicture ? '<span class="small">Photo from an eBay sale</span>' : ''}</div>
+    ${fromEbay(c) ? '<span class="small">Photo from an eBay sale</span>' : ''}</div>
   <main class="body"><h1 style="font-size: 26px; line-height: 1.2">${esc(c.name)}</h1>
     <p>${esc(c.japanese)} ${esc(c.set)}</p><p class="small">${esc([c.code + ' ' + c.number, c.rarity, c.language].filter(Boolean).join(', '))}</p>
     <div class="stack">${owned[c.key] ? `<div class="between"><b>In your collection</b>${steps(c)}</div>` : `<button class="action" data-more="${esc(c.key)}">Add to collection</button>`}</div>
@@ -255,6 +257,12 @@ document.addEventListener('click', (event) => {
   else if (button.id === 'ebay') checkEbay();
   else if (button.id === 'ebay-all') loadEbay();
 });
+document.addEventListener('error', (event) => {  // a picture is missing, so show the next best thing
+  const image = event.target, card = cards[image.dataset?.key];
+  if (!card) return;
+  broken.add(image.getAttribute('src'));
+  if (image.closest('.stage')) drawCard(); else image.outerHTML = picture(card);
+}, true);
 go('search');
 </script>
 </body>
