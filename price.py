@@ -1,19 +1,38 @@
 """Show the current Cardmarket price of a Pokémon card.
 
-Usage: python3 price.py furret
+Usage: python3 price.py furret        (search by name)
+       python3 price.py SM11b 002     (set code and card number)
 """
 import json
+import re
 import sys
+from urllib.error import HTTPError
 from urllib.parse import quote
 from urllib.request import urlopen
 
-API = "https://api.tcgdex.net/v2/en"
+API = "https://api.tcgdex.net/v2"
 
 
-def get(path):
+def get(path, language="en"):
     """Fetch a page from the TCGdex API and turn its JSON into Python data."""
-    with urlopen(f"{API}/{path}", timeout=20) as response:
+    with urlopen(f"{API}/{language}/{path}", timeout=20) as response:
         return json.load(response)
+
+
+def find_by_code(set_code, number):
+    """Return the cards with this set code and number, English and Japanese."""
+    # Some sets write card 2 as "2" and others as "002", so try each way.
+    numbers = dict.fromkeys([number, number.lstrip("0"), number.zfill(3)])
+    found = []
+    for language in ("en", "ja"):
+        for n in numbers:
+            try:
+                found.append(get(f"cards/{quote(set_code)}-{quote(n)}", language))
+                break
+            except HTTPError as error:
+                if error.code != 404:  # 404 just means there is no such card
+                    raise
+    return found
 
 
 def choose(cards):
@@ -36,7 +55,8 @@ def show_prices(card):
     print(f"\n{card['name']} - {card['set']['name']} #{card['localId']}")
     prices = (card.get("pricing") or {}).get("cardmarket")
     if not prices:
-        sys.exit("No Cardmarket price for this card.")
+        print("No Cardmarket price for this card.")
+        return
     # Holo prices use the same field names with "-holo" on the end.
     for title, suffix in (("Normal", ""), ("Holo", "-holo")):
         for label, field in (("trend", "trend"), ("lowest", "low"), ("30-day average", "avg30")):
@@ -50,6 +70,14 @@ def main():
     name = " ".join(sys.argv[1:]).strip() or input("Card name: ").strip()
     if not name:
         sys.exit("Please type a card name.")
+    # Something like "SM11b 002" or "SM11b 002/049" may be a set code and number.
+    code = re.fullmatch(r"(\S+)\s+([a-z]*\d+)(/\w+)?", name, re.IGNORECASE)
+    if code:
+        found = find_by_code(code[1], code[2])
+        for card in found:
+            show_prices(card)
+        if found:
+            return
     cards = get(f"cards?name={quote(name)}")
     if not cards:
         sys.exit(f"No cards found for '{name}'.")
