@@ -144,7 +144,7 @@ async function runSearch(next) {
     const found = await ask(`/api/search?q=${encodeURIComponent(query)}&page=${page}`);
     if (mine !== latest) return;  // a newer search has started
     remember(found.cards);
-    $('status').textContent = found.total ? `${found.total} ${found.total === 1 ? 'card' : 'cards'}` : 'No cards found. Check the spelling, or try a set code and number.';
+    $('status').textContent = found.total ? `${found.total} ${found.total === 1 ? 'card' : 'cards'}` : 'No cards found. Check the spelling, or try a set code such as SM10.';
     $('results').insertAdjacentHTML('beforeend', found.cards.map((c) => `<button class="row" data-open="${esc(c.key)}">${picture(c)}
       <span class="words"><b>${esc(c.name)}</b><span class="small">${esc(c.code)} ${esc(c.number)}</span><span class="small">${esc(c.language)}</span></span>
       ${c.trend ? `<span class="tag big">${money(c.trend, c.symbol)}</span>` : '<span class="tag none">No price</span>'}</button>`).join(''));
